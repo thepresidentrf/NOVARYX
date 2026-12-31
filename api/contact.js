@@ -43,20 +43,6 @@ export default async function handler(req, res) {
     return send(res, 415, { error: "Format de requête non pris en charge." });
   }
 
-  const { RESEND_API_KEY, CONTACT_FROM_EMAIL, CONTACT_TO_EMAIL } = process.env;
-  if (!RESEND_API_KEY || !CONTACT_FROM_EMAIL || !CONTACT_TO_EMAIL) {
-    return send(res, 503, { error: "Le service de contact est momentanément indisponible. Réessayez ultérieurement." });
-  }
-
-  const ip = String(req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "unknown").split(",")[0].trim();
-  const now = Date.now();
-  const record = recentRequests.get(ip);
-  if (record && now - record.start < WINDOW_MS && record.count >= MAX_REQUESTS) {
-    return send(res, 429, { error: "Trop de tentatives. Merci de réessayer dans quelques minutes." });
-  }
-  if (!record || now - record.start >= WINDOW_MS) recentRequests.set(ip, { start: now, count: 1 });
-  else record.count += 1;
-
   let body = req.body;
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch { return send(res, 400, { error: "Requête invalide." }); }
@@ -73,16 +59,31 @@ export default async function handler(req, res) {
   const subject = typeof body.subject === "string" ? body.subject : "";
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (body.consent !== true || name.length < 2 || name.length > 100 ||
-      email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
       !ALLOWED_SUBJECTS.has(subject) || message.length < 10 || message.length > 5000) {
     return send(res, 400, { error: "Vérifiez les champs du formulaire et votre consentement." });
   }
 
+  const { RESEND_API_KEY, CONTACT_FROM_EMAIL, CONTACT_TO_EMAIL } = process.env;
+  if (!RESEND_API_KEY || !CONTACT_FROM_EMAIL || !CONTACT_TO_EMAIL) {
+    return send(res, 503, { error: "Le service de contact est momentanément indisponible. Réessayez ultérieurement." });
+  }
+
+  // Only well-formed, consented submissions consume the rate limit.
+  const ip = String(req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "unknown").split(",")[0].trim();
+  const now = Date.now();
+  const record = recentRequests.get(ip);
+  if (record && now - record.start < WINDOW_MS && record.count >= MAX_REQUESTS) {
+    return send(res, 429, { error: "Limite temporaire atteinte. Merci de réessayer dans quelques minutes." });
+  }
+  if (!record || now - record.start >= WINDOW_MS) recentRequests.set(ip, { start: now, count: 1 });
+  else record.count += 1;
+
   const safeName = escapeHtml(name);
   const safeEmail = escapeHtml(email);
-  const safeMessage = escapeHtml(message).replace(/\r?\n/g, "<br>");
-  const textBody = "Nouveau message depuis le formulaire Novaryx\n\nNom : " + name +
-    "\nE-mail : " + email + "\nSujet : " + subject + "\n\nMessage :\n" + message;
+  const safeMessage = escapeHtml(message).replace(/\\r?\\n/g, "<br>");
+  const textBody = "Nouveau message depuis le formulaire Novaryx\\n\\nNom : " + name +
+    "\\nE-mail : " + email + "\\nSujet : " + subject + "\\n\\nMessage :\\n" + message;
 
   try {
     const upstream = await fetch("https://api.resend.com/emails", {
