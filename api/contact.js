@@ -59,7 +59,7 @@ export default async function handler(req, res) {
   const subject = typeof body.subject === "string" ? body.subject : "";
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (body.consent !== true || name.length < 2 || name.length > 100 ||
-      email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+      email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       !ALLOWED_SUBJECTS.has(subject) || message.length < 10 || message.length > 5000) {
     return send(res, 400, { error: "Vérifiez les champs du formulaire et votre consentement." });
   }
@@ -81,9 +81,9 @@ export default async function handler(req, res) {
 
   const safeName = escapeHtml(name);
   const safeEmail = escapeHtml(email);
-  const safeMessage = escapeHtml(message).replace(/\\r?\\n/g, "<br>");
-  const textBody = "Nouveau message depuis le formulaire Novaryx\\n\\nNom : " + name +
-    "\\nE-mail : " + email + "\\nSujet : " + subject + "\\n\\nMessage :\\n" + message;
+  const safeMessage = escapeHtml(message).replace(/\r?\n/g, "<br>");
+  const textBody = "Nouveau message depuis le formulaire Novaryx\n\nNom : " + name +
+    "\nE-mail : " + email + "\nSujet : " + subject + "\n\nMessage :\n" + message;
 
   try {
     const upstream = await fetch("https://api.resend.com/emails", {
